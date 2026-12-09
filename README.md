@@ -61,8 +61,11 @@ stdout: already posted, so not again: posted 2026-10-10T09:00:00+00:00
 3. **Post.** `herald post` takes only a draft id, so what you saw is what goes out. It posts each
    channel once per announcement and records each result in the ledger.
 
-An announcement has text, an optional link, an optional title, and optional text of its own for
-any channel. Its **id** is what makes it post once, so give it whatever already names the thing
+An announcement has text, an optional link, an optional title, optional text of its own for any
+channel, and optionally its link's **card**: the title, description and picture a platform draws
+under a post. Most platforms build a link's card themselves from the page it points to; Bluesky
+draws one only when the post carries it, so Herald posts the card there, and shows it in the
+preview beside Bluesky's text. Its **id** is what makes it post once, so give it whatever already names the thing
 you are announcing, such as a release tag or a post's slug. Leave it out and Herald derives the
 id from the link and the title. Announce the same thing twice and Herald posts it once.
 
@@ -76,9 +79,17 @@ A JSON file can hold the announcement, and `-` reads one from standard input:
   "link": "https://example.com/releases/2.0",
   "channels": {
     "bluesky": "Version 2.0 is out: a faster importer and a new export format."
+  },
+  "card": {
+    "description": "A faster importer and a new export format.",
+    "image": "https://example.com/releases/2.0/card.png"
   }
 }
 ```
+
+A card's `title` and `link` default to the announcement's. On the command line, `--card-title`,
+`--card-description` and `--card-image` ask for one, or change one field of the card a file asked
+for.
 
 ```bash
 herald preview announcement.json --to bluesky,mastodon
@@ -156,7 +167,10 @@ text it lets through is never text the platform refuses for its length.
 
 **Bluesky.** Create an app password under Settings, Privacy and security, App passwords; never use
 the account's own password. Each link becomes a facet, which is what makes it clickable. For an
-account Bluesky does not host, set `HERALD_BLUESKY_SERVICE` to its server.
+account Bluesky does not host, set `HERALD_BLUESKY_SERVICE` to its server. An announcement's card
+is posted with the text: Herald reads its picture from its address, with no redirect followed (a
+JPEG, PNG, WebP or GIF of at most 1,000,000 bytes), and uploads it first, so a picture that cannot
+be read leaves the post not made, to be tried again.
 
 **Mastodon.** Under Preferences, Development, create an application with the `write:statuses`
 scope, and `read:accounts` for `herald check`, and copy its access token. `HERALD_MASTODON_SERVER`
@@ -269,8 +283,10 @@ Raise `NotPosted` only when nothing was posted. Any other exception leaves the p
 unknown, and Herald then waits for a person rather than risk posting twice. A channel that counts
 differently overrides `count`; `herald.counting` has the pieces: `graphemes`, which only ever
 errs high, `clusters`, the characters it counts, `utf16_length` and `with_links_as`. A channel that can ask its platform whether its
-credentials work overrides `check`. An application that does not want to package a channel can
-call `herald.register(Chatroom)` instead.
+credentials work overrides `check`. A channel that can post a link's card sets `cards = True`, and
+its `post` then takes `card`, a keyword argument: the `herald.Card` the preview showed, or `None`
+when the announcement asked for none. A channel that does not set it is never handed one. An
+application that does not want to package a channel can call `herald.register(Chatroom)` instead.
 
 ## Watching a feed
 
@@ -386,7 +402,7 @@ four tools:
 | Tool | What it does |
 | --- | --- |
 | `channels` | Lists the channels Herald can post to, with each one's limit and any credential not set. |
-| `preview` | Fits an announcement to each channel and returns a draft id with each channel's exact text. Takes `channels` and `text`, and optionally `link`, `title`, `id` and `channel_texts`, text of a channel's own. Sends nothing. |
+| `preview` | Fits an announcement to each channel and returns a draft id with each channel's exact text. Takes `channels` and `text`, and optionally `link`, `title`, `id`, `channel_texts`, text of a channel's own, and `card`, the link's card where a channel draws one. Sends nothing. |
 | `post` | Posts a draft. It takes the draft id and nothing else, and refuses a call without one. |
 | `check` | Checks each channel's credentials, naming any that are missing and showing no value. |
 

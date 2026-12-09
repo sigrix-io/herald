@@ -81,6 +81,9 @@ class Channel:
     limit: int | None = None
     #: The environment variables the channel reads its credentials from.
     credentials: ClassVar[tuple[str, ...]] = ()
+    #: Whether the channel posts an announcement's link card (:class:`~herald.announcement.Card`) with its
+    #: text. Herald hands the card only to a channel that says so, as ``post(text, env, card=card)``.
+    cards: ClassVar[bool] = False
 
     def count(self, text: str) -> int:
         """How long ``text`` is to this platform. Code points unless the channel says otherwise."""
@@ -112,7 +115,11 @@ class Channel:
         return CheckResult(True, "credentials are set (not checked with the platform)")
 
     def post(self, text: str, env: Mapping[str, str]) -> PostResult:
-        """Post ``text`` exactly as given. Raise :class:`NotPosted` only when nothing was posted."""
+        """Post ``text`` exactly as given. Raise :class:`NotPosted` only when nothing was posted.
+
+        A channel that sets :attr:`cards` also takes ``card``, a keyword argument: the card the
+        preview showed with this text, or ``None`` when the announcement asked for none.
+        """
         raise NotImplementedError(f"the {self.name or type(self).__name__} channel cannot post")
 
 

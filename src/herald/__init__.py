@@ -9,7 +9,7 @@ The flow is three steps, and the middle one is the point:
 
 from __future__ import annotations
 
-from herald.announcement import Announcement
+from herald.announcement import Announcement, Card
 from herald.channels import (
     Channel,
     ChannelConflict,
@@ -28,10 +28,11 @@ from herald.drafts import Draft, DraftItem, TooLong, prepare
 from herald.ledger import Entry, JsonLinesLedger, Ledger, LedgerBusy, default_ledger_dir
 from herald.posting import Outcome, UnknownDraft, check, post, preview, resolve
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "Announcement",
+    "Card",
     "Channel",
     "ChannelConflict",
     "CheckResult",

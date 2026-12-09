@@ -3,6 +3,27 @@
 Herald follows [semantic versioning](https://semver.org). Until 1.0, a minor version may change
 the channel interface or the ledger's interface, and its entry here says how.
 
+## 0.3.0 (unreleased)
+
+A link's card, and an addition to the channel interface that changes nothing for a channel that
+does not use it.
+
+- `Card`: an announcement can ask for its link's card, the title, description and picture a
+  platform draws under a post (`Announcement(card=Card(...))`, `"card"` in a JSON announcement,
+  `--card-title`, `--card-description` and `--card-image` on `herald preview`, `card` on the MCP
+  `preview` tool). The card's link and title default to the announcement's, and its picture is an
+  https address. The card does not change the announcement's id.
+- `Channel.cards`: a channel that sets it is handed the card as `post(text, env, card=card)`; a
+  channel that does not is never handed one. A draft holds the card for each channel that draws
+  one, so a preview shows it beside that channel's text and a post sends exactly that. A draft
+  without a card has the id and the JSON it had before, and a draft written by 0.2 reads as one
+  without a card.
+- `bluesky` draws cards. Bluesky shows a link's card only when the post carries it, as an
+  `app.bsky.embed.external`, so the channel reads the card's picture from its address (no
+  redirect followed; a JPEG, PNG, WebP or GIF of at most 1,000,000 bytes), uploads it with
+  `com.atproto.repo.uploadBlob` and posts the card with the text. All of that happens before the
+  post, so a picture that cannot be read or uploaded leaves the post not made, to be tried again.
+
 ## 0.2.0 (unreleased)
 
 Two channels, and nothing that changes the channel or ledger interface.

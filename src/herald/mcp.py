@@ -38,7 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, BinaryIO
 
 from herald import __version__
-from herald.announcement import Announcement
+from herald.announcement import Announcement, Card
 from herald.channels import ChannelConflict, UnknownChannel, discover_channels
 from herald.drafts import TooLong
 from herald.ledger import HOLDING, Ledger, LedgerBusy
@@ -128,6 +128,23 @@ _TOOLS: tuple[dict[str, Any], ...] = (
                     "type": "object",
                     "additionalProperties": {"type": "string"},
                     "description": "Text for a channel to use instead of text, by the channel's name.",
+                },
+                "card": {
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string", "description": "The card's title. Default: the title."},
+                        "description": {"type": "string", "description": "A line or two under the title."},
+                        "image": {
+                            "type": "string",
+                            "description": "The https address of the card's picture: a JPEG, PNG, WebP or GIF.",
+                        },
+                        "link": {"type": "string", "description": "The address the card opens. Default: the link."},
+                    },
+                    "additionalProperties": False,
+                    "description": (
+                        "The link's card, posted with the text on the channels that draw one (Bluesky does only "
+                        "when the post carries it). Show it to the person with the text: preview returns it."
+                    ),
                 },
             },
             "required": ["channels", "text"],
@@ -396,7 +413,7 @@ class Server:
         return "\n".join(lines) or "No channels are installed.", {"channels": listed}, False
 
     def _preview(self, arguments: dict[str, Any]) -> tuple[str, dict[str, Any], bool]:
-        _only(arguments, "channels", "text", "link", "title", "id", "channel_texts")
+        _only(arguments, "channels", "text", "link", "title", "id", "channel_texts", "card")
         names = _names(arguments, required=True)
         channel_texts = arguments.get("channel_texts") or {}
         if not isinstance(channel_texts, dict) or not all(
@@ -408,12 +425,16 @@ class Server:
             raise _Refused(
                 f"channel_texts names {', '.join(unused)}, which channels does not: add it there or leave it out"
             )
+        card = arguments.get("card")
+        if card is not None and not (isinstance(card, dict) and all(isinstance(value, str) for value in card.values())):
+            raise _Refused("card must be an object of strings: title, description, image and link")
         announcement = Announcement(
             text=_string(arguments, "text", required=True),
             link=_string(arguments, "link").strip(),
             title=_string(arguments, "title").strip(),
             id=_string(arguments, "id").strip(),
             per_channel=channel_texts,
+            card=Card.from_json(card, source="card") if card is not None else None,
         )
         draft = preview(announcement, names, self.ledger)
         held = {}
@@ -428,7 +449,10 @@ class Server:
         lines = [f"Draft {draft.id}, for announcement {draft.announcement_id}. Nothing was sent."]
         for item in draft.items:
             size = f"{item.count} of {item.limit}" if item.limit is not None else f"{item.count}, no limit"
-            lines.append(f"\n--- {item.channel}: {size} ---\n{item.text}\n--- end of {item.channel} ---")
+            shown = ["", *item.card.lines()] if item.card is not None else []
+            lines.append(
+                "\n".join([f"\n--- {item.channel}: {size} ---", item.text, *shown, f"--- end of {item.channel} ---"])
+            )
             entry = held.get(item.channel)
             if entry is not None and entry.state == "posted":
                 where = f": {entry.url}" if entry.url else ""
@@ -442,7 +466,7 @@ class Server:
         data = {
             "draft_id": draft.id,
             "announcement_id": draft.announcement_id,
-            "items": [asdict(item) for item in draft.items],
+            "items": [item.to_json() for item in draft.items],
             "held": [asdict(entry) for entry in held.values()],
             "next": next_step,
         }
