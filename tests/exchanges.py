@@ -8,10 +8,15 @@ with no exchange left fails the test, and so does an exchange no request used.
 
 In an exchange, ``{NAME}`` stands for the test's value of the variable NAME (and
 ``{HERALD_VERSION}`` for Herald's version), and the string ``"*"`` matches any value.
+
+A request whose body is bytes, such as a picture uploaded, names it as ``"bytes": {"length",
+"sha256"}``, and an answer that is bytes gives them as ``"base64"``.
 """
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import urllib.parse
 from collections.abc import Mapping
@@ -84,6 +89,10 @@ class Replay:
         elif "form" in want:
             sent = dict(urllib.parse.parse_qsl((request.body or b"").decode("ascii")))
             assert _matches(want["form"], sent), f"{self.name}: sent {sent}"
+        elif "bytes" in want:
+            body = request.body or b""
+            sent = {"length": len(body), "sha256": hashlib.sha256(body).hexdigest()}
+            assert sent == want["bytes"], f"{self.name}: sent {sent}"
         else:
             assert not request.body, f"{self.name}: a {request.method} with a body"
         answer = _fill(exchange["response"], self.env)
@@ -91,6 +100,8 @@ class Replay:
             raise _RAISED[answer["raise"]](answer.get("message", ""))
         if "json" in answer:
             body = json.dumps(answer["json"]).encode("utf-8")
+        elif "base64" in answer:
+            body = base64.b64decode(answer["base64"])
         else:
             body = answer.get("text", "").encode("utf-8")
         return Response(

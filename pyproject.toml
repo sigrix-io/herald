@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "herald-post"
-version = "0.2.0"
+version = "0.3.0"
 description = "Post one announcement to every channel you choose, after showing exactly what each one will get."
 readme = "README.md"
 requires-python = ">=3.11"

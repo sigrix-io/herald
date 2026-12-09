@@ -125,7 +125,10 @@ def _post_item(
     if held is not None:
         return _held(held)
     try:
-        result = channel.post(item.text, env)
+        if channel.cards and item.card is not None:
+            result = channel.post(item.text, env, card=item.card)  # type: ignore[call-arg]
+        else:
+            result = channel.post(item.text, env)
     except NotPosted as refusal:
         detail = redact(str(refusal), channel.credentials, env) or "the platform refused the post"
         ledger.record(Entry(draft.announcement_id, item.channel, "failed", draft.id, now(), error=detail))

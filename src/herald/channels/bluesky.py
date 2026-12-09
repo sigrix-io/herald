@@ -4,6 +4,12 @@ Bluesky takes 300 graphemes and 3,000 bytes of UTF-8. A link in the text is a li
 post carries a facet saying where it is, in bytes, so the channel adds one for each link. Sign in
 with an app password (Settings, Privacy and security, App passwords), never the account's own.
 ``HERALD_BLUESKY_SERVICE`` names the server to sign in at, for an account Bluesky does not host.
+
+Bluesky draws a link's card only when the post carries it (an ``app.bsky.embed.external``): it
+never reads the page itself. So the channel posts the announcement's card when it has one, its
+picture read from its address and uploaded as a blob first. Everything before the record is
+written, the picture included, happens before anything is posted, so any failure there leaves the
+post to be tried again.
 """
 
 from __future__ import annotations
@@ -13,11 +19,19 @@ from datetime import UTC, datetime
 from typing import Any
 
 from herald import http
+from herald.announcement import Card
 from herald.channels import Channel, CheckResult, NotPosted, PostResult
 from herald.counting import LINK, graphemes
 
 DEFAULT_SERVICE = "https://bsky.social"
 MAX_BYTES = 3000
+
+#: The largest picture a card's thumbnail may be, as ``app.bsky.embed.external`` declares it.
+MAX_THUMB_BYTES = 1_000_000
+
+#: The kinds of picture a card's thumbnail is uploaded as. The lexicon takes any image; these are
+#: the ones every Bluesky app draws.
+THUMB_TYPES = ("image/jpeg", "image/png", "image/webp", "image/gif")
 
 
 def link_facets(text: str) -> list[dict[str, Any]]:
@@ -39,6 +53,7 @@ class BlueskyChannel(Channel):
     label = "Bluesky"
     limit = 300
     credentials = ("HERALD_BLUESKY_HANDLE", "HERALD_BLUESKY_APP_PASSWORD")
+    cards = True
 
     def count(self, text: str) -> int:
         # Long emoji sequences can run out of bytes before graphemes, so every ten bytes also
@@ -73,7 +88,47 @@ class BlueskyChannel(Channel):
             return CheckResult(False, str(refusal))
         return CheckResult(True, f"signed in as @{session.get('handle') or session['did']}")
 
-    def post(self, text: str, env: Mapping[str, str]) -> PostResult:
+    def _picture(self, card: Card) -> tuple[bytes, str]:
+        """The card's picture and its type, read from its address, or :class:`NotPosted` saying why not."""
+        answer = http.before_posting(
+            "Reading the card's picture", lambda: http.get(card.image, headers={"Accept": ", ".join(THUMB_TYPES)})
+        )
+        source = http.where(card.image)
+        if not answer.ok:
+            moved = 300 <= answer.status < 400
+            redirected = " (Herald follows no redirect: give the picture's own address)" if moved else ""
+            raise NotPosted(f"the card's picture at {source} answered {answer.status}{redirected}")
+        kind = answer.headers.get("content-type", "").split(";")[0].strip().lower()
+        if kind not in THUMB_TYPES:
+            stated = kind or "of no stated type"
+            raise NotPosted(f"the card's picture at {source} is {stated}, not a JPEG, PNG, WebP or GIF")
+        if not answer.body:
+            raise NotPosted(f"the card's picture at {source} is empty")
+        if len(answer.body) > MAX_THUMB_BYTES:
+            raise NotPosted(f"the card's picture at {source} is over the {MAX_THUMB_BYTES:,} bytes Bluesky takes")
+        return answer.body, kind
+
+    def _embed(self, card: Card, session: Mapping[str, Any], env: Mapping[str, str]) -> dict[str, Any]:
+        """The card as Bluesky's ``app.bsky.embed.external``, its picture uploaded as a blob first."""
+        external: dict[str, Any] = {"uri": card.link, "title": card.title, "description": card.description}
+        if card.image:
+            picture, kind = self._picture(card)
+            address = f"{self._service(env)}/xrpc/com.atproto.repo.uploadBlob"
+            headers = {"Content-Type": kind, "Authorization": f"Bearer {session['accessJwt']}"}
+            answer = http.before_posting(
+                "Uploading the card's picture to Bluesky",
+                lambda: http.send(http.Request("POST", address, headers, picture)),
+            )
+            if not answer.ok:
+                raise NotPosted(f"Bluesky refused the card's picture ({answer.status}: {http.detail(answer)})")
+            uploaded = answer.json()
+            blob = uploaded.get("blob") if isinstance(uploaded, dict) else None
+            if not isinstance(blob, dict) or not blob.get("ref"):
+                raise NotPosted("Bluesky's answer to the card's picture held no blob")
+            external["thumb"] = blob
+        return {"$type": "app.bsky.embed.external", "external": external}
+
+    def post(self, text: str, env: Mapping[str, str], *, card: Card | None = None) -> PostResult:
         session = self._sign_in(env)
         record: dict[str, Any] = {
             "$type": "app.bsky.feed.post",
@@ -83,6 +138,8 @@ class BlueskyChannel(Channel):
         facets = link_facets(text)
         if facets:
             record["facets"] = facets
+        if card is not None:
+            record["embed"] = self._embed(card, session, env)
         answer = http.post_json(
             f"{self._service(env)}/xrpc/com.atproto.repo.createRecord",
             {"repo": session["did"], "collection": "app.bsky.feed.post", "record": record},
@@ -95,4 +152,4 @@ class BlueskyChannel(Channel):
         return PostResult(url=f"https://bsky.app/profile/{profile}/post/{key}" if key else "", id=uri)
 
 
-__all__ = ["BlueskyChannel", "link_facets"]
+__all__ = ["MAX_THUMB_BYTES", "THUMB_TYPES", "BlueskyChannel", "link_facets"]

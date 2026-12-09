@@ -9,6 +9,7 @@ posted, text too long, a check that failed), 2 for a command used wrongly.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import os
 import sys
@@ -18,7 +19,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from herald import __version__, feeds, mcp
-from herald.announcement import Announcement
+from herald.announcement import Announcement, Card
 from herald.channels import ChannelConflict, UnknownChannel, discover_channels, get_channel
 from herald.drafts import TooLong
 from herald.ledger import HOLDING, JsonLinesLedger, LedgerBusy
@@ -86,6 +87,23 @@ def _channels(args: argparse.Namespace) -> int:
 
 
 def _announcement(args: argparse.Namespace) -> Announcement:
+    announcement = _read_announcement(args)
+    asked = {
+        name: value
+        for name, value in (
+            ("title", args.card_title),
+            ("description", args.card_description),
+            ("image", args.card_image),
+        )
+        if value
+    }
+    if not asked:
+        return announcement
+    # A flag changes that one field of the card a file asked for, or asks for one.
+    return dataclasses.replace(announcement, card=dataclasses.replace(announcement.card or Card(), **asked))
+
+
+def _read_announcement(args: argparse.Namespace) -> Announcement:
     overrides = {"text": args.text or "", "link": args.link or "", "title": args.title or "", "id": args.id or ""}
     if args.file == "-":
         raw = sys.stdin.read()
@@ -115,6 +133,8 @@ def _preview(args: argparse.Namespace) -> int:
     for item in draft.items:
         size = f"{item.count} of {item.limit}" if item.limit is not None else f"{item.count}, no limit"
         print(f"\n--- {item.channel}: {size} ---\n{item.text}")
+        if item.card is not None:
+            print("\n".join(["", *item.card.lines()]))
         entry = held.get(item.channel)
         if entry is not None and entry.state == "posted":
             where = f": {entry.url}" if entry.url else ""
@@ -314,6 +334,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--id",
         help="what makes the announcement post once, such as a release tag (default: derived from the link and title)",
     )
+    sub.add_argument(
+        "--card-title", help="post the link's card where a channel draws one, with this title (default: --title)"
+    )
+    sub.add_argument("--card-description", help="the card's description, under its title")
+    sub.add_argument("--card-image", metavar="URL", help="the https address of the card's picture (JPEG, PNG, WebP)")
 
     sub = command("post", _post, "post a draft that preview made, once per channel", ledger_option, json_option)
     sub.add_argument("draft_id", metavar="DRAFT_ID", help="the id preview printed")
